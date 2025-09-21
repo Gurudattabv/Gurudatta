@@ -33,8 +33,9 @@ using std::string;
 
 namespace htshelpers
 {
-    MateExtractor::MateExtractor(const string& htsFilePath)
+    MateExtractor::MateExtractor(const string& htsFilePath, const std::string& htsReferencePath)
         : htsFilePath_(htsFilePath)
+        , htsReferencePath_(htsReferencePath)
         , contigInfo_({})
     {
         openFile();
@@ -65,6 +66,12 @@ namespace htshelpers
         if (!htsFilePtr_)
         {
             throw std::runtime_error("Failed to read BAM file " + htsFilePath_);
+        }
+
+        // Required step for parsing of some CRAMs
+        if (hts_set_fai_filename(htsFilePtr_, htsReferencePath_.c_str()) != 0)
+        {
+            throw std::runtime_error("Failed to set index of: " + htsReferencePath_);
         }
     }
 
@@ -113,10 +120,19 @@ namespace htshelpers
 
         while (sam_itr_next(htsFilePtr_, htsRegionPtr_, htsAlignmentPtr_) >= 0)
         {
+            const bool isSecondaryAlignment = htsAlignmentPtr_->core.flag & BAM_FSECONDARY;
+            const bool isSupplementaryAlignment = htsAlignmentPtr_->core.flag & BAM_FSUPPLEMENTARY;
+            const bool isPrimaryAlignment = !(isSecondaryAlignment || isSupplementaryAlignment);
+            if (!isPrimaryAlignment)
+            {
+                continue;
+            }
+
             Read putativeMate = htshelpers::decodeRead(htsAlignmentPtr_);
 
             const bool belongToSameFragment = read.fragmentId() == putativeMate.fragmentId();
             const bool formProperPair = read.mateNumber() != putativeMate.mateNumber();
+
             if (belongToSameFragment && formProperPair)
             {
                 mateStats = decodeAlignmentStats(htsAlignmentPtr_);

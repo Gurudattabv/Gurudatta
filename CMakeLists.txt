@@ -56,6 +56,7 @@ ExternalProject_Add(htslib
 )
 
 include_directories(${CMAKE_BINARY_DIR}/thirdparty/zlib/include)
+include_directories(${CMAKE_SOURCE_DIR}/thirdparty/spdlog/include)
 set(zlib_static ${CMAKE_BINARY_DIR}/thirdparty/zlib/lib/libz.a)
 set(htslib_static ${CMAKE_BINARY_DIR}/thirdparty/htslib/lib/libhts.a)
 

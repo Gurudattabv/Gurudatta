@@ -116,7 +116,7 @@ itself.
 * `ReferenceRegion` 0-based half open reference coordinates of the variant
   formatted as `chrom:start-end`.
 
-* `VariantType` Can be either `RareRepeat`, `RareRepeat`, or `SmallVariant`
+* `VariantType` Can be either `Repeat`, `RareRepeat`, or `SmallVariant`
   with the latter corresponding to insertions deletions or sequence swaps.
 
 * `VariantId` Optional array of unique variant ids. If missing, variant ids

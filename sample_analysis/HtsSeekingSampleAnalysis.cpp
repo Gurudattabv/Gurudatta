@@ -30,7 +30,12 @@
 #include <boost/functional/hash.hpp>
 #include <boost/optional.hpp>
 
-#include "thirdparty/spdlog/spdlog.h"
+// clang-format off
+// Note that spdlog.h must be included before ostr.h
+#include "thirdparty/spdlog/include/spdlog/spdlog.h"
+#include "thirdparty/spdlog/include/spdlog/fmt/ostr.h"
+// clang-format on
+
 
 #include "reads/ReadPairs.hh"
 #include "region_analysis/LocusAnalyzer.hh"
@@ -74,9 +79,11 @@ namespace
         return false;
     }
 
-    void recoverMates(const string& htsFilePath, AlignmentStatsCatalog& alignmentStatsCatalog, ReadPairs& readPairs)
+    void recoverMates(
+        const string& htsFilePath, const string& htsReferencePath, AlignmentStatsCatalog& alignmentStatsCatalog,
+        ReadPairs& readPairs)
     {
-        htshelpers::MateExtractor mateExtractor(htsFilePath);
+        htshelpers::MateExtractor mateExtractor(htsFilePath, htsReferencePath);
 
         for (auto& fragmentIdAndReadPair : readPairs)
         {
@@ -108,8 +115,7 @@ namespace
                 }
                 else
                 {
-                    auto console = spdlog::get("console") ? spdlog::get("console") : spdlog::stderr_color_mt("console");
-                    console->warn("Could not recover the mate of {}", read.readId());
+                    spdlog::warn("Could not recover the mate of {}", read.readId());
                 }
             }
         }
@@ -119,8 +125,6 @@ namespace
         const vector<GenomicRegion>& targetRegions, const vector<GenomicRegion>& offtargetRegions,
         AlignmentStatsCatalog& alignmentStatsCatalog, const string& htsFilePath, const string& htsReferencePath)
     {
-        auto console = spdlog::get("console") ? spdlog::get("console") : spdlog::stderr_color_mt("console");
-
         vector<GenomicRegion> regionsWithReads = combineRegions(targetRegions, offtargetRegions);
         HtsFileSeeker htsFileSeeker(htsFilePath, htsReferencePath);
         ReadPairs readPairs;
@@ -140,17 +144,17 @@ namespace
                 }
                 else
                 {
-                    console->warn("Skipping {} because it is unpaired", read.readId());
+                    spdlog::warn("Skipping {} because it is unpaired", read.readId());
                 }
             }
             const int numReadsCollected = readPairs.NumReads() - numReadsBeforeCollection;
-            console->debug("Collected {} reads from {}", numReadsCollected, regionWithReads);
+            spdlog::debug("Collected {} reads from {}", numReadsCollected, regionWithReads);
         }
 
         const int numReadsBeforeRecovery = readPairs.NumReads();
-        recoverMates(htsFilePath, alignmentStatsCatalog, readPairs);
+        recoverMates(htsFilePath, htsReferencePath, alignmentStatsCatalog, readPairs);
         const int numReadsAfterRecovery = readPairs.NumReads() - numReadsBeforeRecovery;
-        console->debug("Recovered {} reads", numReadsAfterRecovery);
+        spdlog::debug("Recovered {} reads", numReadsAfterRecovery);
 
         return readPairs;
     }
@@ -241,15 +245,14 @@ namespace
 }
 
 SampleFindings htsSeekingSampleAnalysis(
-    const InputPaths& inputPaths, const HeuristicParameters& heuristicParams, const RegionCatalog& regionCatalog,
-    AlignmentWriter& alignmentWriter)
+    const InputPaths& inputPaths, Sex sampleSex, const HeuristicParameters& heuristicParams,
+    const RegionCatalog& regionCatalog, AlignmentWriter& alignmentWriter)
 {
-    auto console = spdlog::get("console") ? spdlog::get("console") : spdlog::stderr_color_mt("console");
-
     SampleFindings sampleFindings;
     for (const auto& locusIdAndRegionSpec : regionCatalog)
     {
         const string& locusId = locusIdAndRegionSpec.first;
+        spdlog::info("Analyzing {}", locusId);
         const LocusSpecification& locusSpec = locusIdAndRegionSpec.second;
 
         vector<unique_ptr<LocusAnalyzer>> locusAnalyzers;
@@ -263,7 +266,7 @@ SampleFindings htsSeekingSampleAnalysis(
 
         processReads(readPairs, alignmentStats, analyzerFinder);
 
-        auto variantFindings = locusAnalyzers.front()->analyze();
+        auto variantFindings = locusAnalyzers.front()->analyze(sampleSex, boost::none);
         sampleFindings.emplace(locusId, std::move(variantFindings));
     }
 

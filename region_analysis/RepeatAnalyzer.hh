@@ -27,13 +27,12 @@
 
 #include <boost/optional.hpp>
 
-#include "thirdparty/spdlog/fmt/ostr.h"
-#include "thirdparty/spdlog/spdlog.h"
-
 #include "graphalign/GraphAlignment.hh"
 #include "graphcore/Graph.hh"
 
 #include "classification/AlignmentClassifier.hh"
+#include "filtering/GraphVariantAlignmentStats.hh"
+#include "genotyping/AlignMatrix.hh"
 #include "genotyping/RepeatGenotype.hh"
 #include "reads/Read.hh"
 #include "region_analysis/VariantAnalyzer.hh"
@@ -45,36 +44,36 @@ class RepeatAnalyzer : public VariantAnalyzer
 {
 public:
     RepeatAnalyzer(
-        std::string variantId, AlleleCount expectedAlleleCount, const graphtools::Graph& graph,
-        graphtools::NodeId repeatNodeId)
-        : VariantAnalyzer(std::move(variantId), expectedAlleleCount, graph, { repeatNodeId })
+        std::string variantId, const graphtools::Graph& graph, graphtools::NodeId repeatNodeId,
+        GenotyperParameters genotyperParams)
+        : VariantAnalyzer(std::move(variantId), graph, { repeatNodeId }, genotyperParams)
         , repeatUnit_(graph.nodeSeq(repeatNodeId))
-        , alignmentClassifier_(graph, repeatNodeId)
-        , console_(spdlog::get("console") ? spdlog::get("console") : spdlog::stderr_color_mt("console"))
+        , alignmentStatsCalculator_({ repeatNodeId })
+        , countOfInrepeatReadPairs_(0)
+        , alignMatrix_(repeatNodeId)
     {
     }
 
-    ~RepeatAnalyzer() = default;
+    ~RepeatAnalyzer() override = default;
+
+    const std::string& repeatUnit() const { return repeatUnit_; }
+    void addInrepeatReadPair() { countOfInrepeatReadPairs_++; }
 
     void processMates(
         const Read& read, const graphtools::GraphAlignment& readAlignment, const Read& mate,
         const graphtools::GraphAlignment& mateAlignment) override;
 
-    std::unique_ptr<VariantFindings> analyze(const LocusStats& stats) const override;
+    std::unique_ptr<VariantFindings> analyze(const LocusStats& stats) override;
 
 private:
     graphtools::NodeId repeatNodeId() const { return nodeIds_.front(); }
-    RepeatAlignmentStats classifyReadAlignment(const graphtools::GraphAlignment& alignment);
-    void summarizeAlignmentsToReadCounts(const RepeatAlignmentStats& repeatAlignmentStats);
 
+    GenotyperParameters genotyperParams_;
     const std::string repeatUnit_;
-    RepeatAlignmentClassifier alignmentClassifier_;
+    GraphVariantAlignmentStatsCalculator alignmentStatsCalculator_;
 
-    CountTable countsOfSpanningReads_;
-    CountTable countsOfFlankingReads_;
-    CountTable countsOfInrepeatReads_;
-
-    std::shared_ptr<spdlog::logger> console_;
+    int countOfInrepeatReadPairs_;
+    strgt::AlignMatrix alignMatrix_;
 };
 
 }

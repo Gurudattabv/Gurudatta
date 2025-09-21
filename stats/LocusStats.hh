@@ -27,12 +27,13 @@
 
 #include <boost/accumulators/accumulators.hpp>
 #include <boost/accumulators/statistics.hpp>
-#include <boost/optional.hpp>
 
 #include "graphalign/GraphAlignment.hh"
 #include "graphcore/Graph.hh"
 
 #include "common/Common.hh"
+#include "common/GenomicRegion.hh"
+#include "common/Reference.hh"
 
 namespace ehunter
 {
@@ -40,19 +41,26 @@ namespace ehunter
 class LocusStats
 {
 public:
-    LocusStats(int meanReadLength, double depth)
-        : meanReadLength_(meanReadLength)
+    LocusStats(AlleleCount alleleCount, int meanReadLen, int medianFragLen, double depth)
+        : alleleCount_(alleleCount)
+        , meanReadLen_(meanReadLen)
+        , medianFragLen_(medianFragLen)
         , depth_(depth)
     {
     }
 
-    int meanReadLength() const { return meanReadLength_; }
+    AlleleCount alleleCount() const { return alleleCount_; }
+    int meanReadLength() const { return meanReadLen_; }
+    int medianFragLength() const { return medianFragLen_; }
     double depth() const { return depth_; }
+    void setDepth(double depth) { depth_ = depth; }
 
     bool operator==(const LocusStats& other) const;
 
 private:
-    int meanReadLength_;
+    AlleleCount alleleCount_;
+    int meanReadLen_;
+    int medianFragLen_;
     double depth_;
 };
 
@@ -62,18 +70,23 @@ std::ostream& operator<<(std::ostream& out, const LocusStats& stats);
 class LocusStatsCalculator
 {
 public:
-    explicit LocusStatsCalculator(const graphtools::Graph& graph);
+    LocusStatsCalculator(ChromType chromType, const graphtools::Graph& graph);
 
-    void inspect(const graphtools::GraphAlignment& alignment);
+    void inspect(const graphtools::GraphAlignment& readAlign, const graphtools::GraphAlignment& mateAlign);
 
-    boost::optional<LocusStats> estimate() const;
+    LocusStats estimate(Sex sampleSex);
+    void recordReadLen(const graphtools::GraphAlignment& readAlign);
 
 private:
     using AccumulatorStats
         = boost::accumulators::features<boost::accumulators::tag::count, boost::accumulators::tag::mean>;
     using Accumulator = boost::accumulators::accumulator_set<int, AccumulatorStats>;
 
+    void recordFragLen(const graphtools::GraphAlignment& readAlign, const graphtools::GraphAlignment& mateAlign);
+
+    ChromType chromType_;
     Accumulator readLengthAccumulator_;
+    Accumulator fragLengthAccumulator_;
     graphtools::NodeId leftFlankId_;
     graphtools::NodeId rightFlankId_;
     int leftFlankLength_;

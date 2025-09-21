@@ -30,8 +30,11 @@
 #include <utility>
 #include <vector>
 
-#include "thirdparty/spdlog/fmt/ostr.h"
-#include "thirdparty/spdlog/spdlog.h"
+// clang-format off
+// Note that spdlog.h must be included before ostr.h
+#include "thirdparty/spdlog/include/spdlog/spdlog.h"
+//#include "thirdparty/spdlog/include/spdlog/fmt/ostr.h"
+// clang-format on
 
 #include "common/Parameters.hh"
 #include "input/CatalogLoading.hh"
@@ -86,12 +89,11 @@ void setLogLevel(LogLevel logLevel)
 
 int main(int argc, char** argv)
 {
-    auto console = spd::stderr_color_mt("console");
-    console->set_pattern("%Y-%m-%dT%H:%M:%S,[%v]");
+    spdlog::set_pattern("%Y-%m-%dT%H:%M:%S,[%v]");
 
     try
     {
-        console->info("Starting {}", kProgramVersion);
+        spdlog::info("Starting {}", kProgramVersion);
 
         auto optionalProgramParameters = tryLoadingProgramParameters(argc, argv);
         if (!optionalProgramParameters)
@@ -104,17 +106,16 @@ int main(int argc, char** argv)
 
         SampleParameters& sampleParams = params.sample();
 
-        console->info("Analyzing sample {}", sampleParams.id());
+        spdlog::info("Analyzing sample {}", sampleParams.id());
 
         const InputPaths& inputPaths = params.inputPaths();
 
-        console->info("Initializing reference {}", inputPaths.reference());
+        spdlog::info("Initializing reference {}", inputPaths.reference());
         FastaReference reference(inputPaths.reference(), extractReferenceContigInfo(inputPaths.htsFile()));
 
-        console->info("Loading variant catalog from disk {}", inputPaths.catalog());
+        spdlog::info("Loading variant catalog from disk {}", inputPaths.catalog());
         const HeuristicParameters& heuristicParams = params.heuristics();
-        const RegionCatalog regionCatalog
-            = loadLocusCatalogFromDisk(inputPaths.catalog(), sampleParams.sex(), heuristicParams, reference);
+        const RegionCatalog regionCatalog = loadLocusCatalogFromDisk(inputPaths.catalog(), heuristicParams, reference);
 
         const OutputPaths& outputPaths = params.outputPaths();
 
@@ -123,16 +124,18 @@ int main(int argc, char** argv)
         SampleFindings sampleFindings;
         if (params.analysisMode() == AnalysisMode::kSeeking)
         {
-            console->info("Running sample analysis in seeking mode");
-            sampleFindings = htsSeekingSampleAnalysis(inputPaths, heuristicParams, regionCatalog, bamletWriter);
+            spdlog::info("Running sample analysis in seeking mode");
+            sampleFindings = htsSeekingSampleAnalysis(
+                inputPaths, sampleParams.sex(), heuristicParams, regionCatalog, bamletWriter);
         }
         else
         {
-            console->info("Running sample analysis in streaming mode");
-            sampleFindings = htsStreamingSampleAnalysis(inputPaths, heuristicParams, regionCatalog, bamletWriter);
+            spdlog::info("Running sample analysis in streaming mode");
+            sampleFindings = htsStreamingSampleAnalysis(
+                inputPaths, sampleParams.sex(), heuristicParams, regionCatalog, bamletWriter);
         }
 
-        console->info("Writing output to disk");
+        spdlog::info("Writing output to disk");
         VcfWriter vcfWriter(sampleParams.id(), reference, regionCatalog, sampleFindings);
         writeToFile(outputPaths.vcf(), vcfWriter);
 
@@ -141,7 +144,7 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& e)
     {
-        console->error(e.what());
+        spdlog::error(e.what());
         return 1;
     }
 

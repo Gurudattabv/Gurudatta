@@ -28,9 +28,6 @@
 
 #include <boost/optional.hpp>
 
-#include "thirdparty/spdlog/fmt/ostr.h"
-#include "thirdparty/spdlog/spdlog.h"
-
 #include "graphalign/GappedAligner.hh"
 #include "graphalign/KmerIndex.hh"
 #include "graphio/AlignmentWriter.hh"
@@ -68,7 +65,6 @@ public:
     LocusAnalyzer(const LocusAnalyzer&) = delete;
     LocusAnalyzer& operator=(const LocusAnalyzer&) = delete;
     LocusAnalyzer(LocusAnalyzer&&) = default;
-    LocusAnalyzer& operator=(LocusAnalyzer&&) = default;
 
     const std::string& locusId() const { return locusSpec_.locusId(); }
     const LocusSpecification& locusSpec() const { return locusSpec_; }
@@ -77,13 +73,15 @@ public:
 
     bool checkIfPassesSequenceFilters(const std::string& sequence) const;
 
-    LocusFindings analyze();
+    LocusFindings analyze(Sex sampleSex, boost::optional<double> genomeWideDepth);
 
     bool operator==(const LocusAnalyzer& other) const;
 
 private:
     void processOntargetMates(Read read, boost::optional<Read> mate);
-    void processOfftargetMates(Read read1, Read read2);
+    void processOfftargetMates(Read read, Read mate);
+    void runVariantAnalysis(
+        const Read& read, const GraphAlignment& readAlignment, const Read& mate, const GraphAlignment& mateAlignment);
     boost::optional<GraphAlignment> alignRead(Read& read) const;
 
     LocusSpecification locusSpec_;
@@ -98,8 +96,6 @@ private:
 
     std::vector<std::unique_ptr<VariantAnalyzer>> variantAnalyzerPtrs_;
     boost::optional<std::string> optionalUnitOfRareRepeat_;
-
-    std::shared_ptr<spdlog::logger> console_;
 };
 
 std::vector<std::unique_ptr<LocusAnalyzer>> initializeLocusAnalyzers(

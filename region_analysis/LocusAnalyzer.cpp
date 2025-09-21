@@ -24,13 +24,16 @@
 #include <cassert>
 #include <iostream>
 
-#include "thirdparty/spdlog/spdlog.h"
+// clang-format off
+// Note that spdlog.h must be included before ostr.h
+#include "thirdparty/spdlog/include/spdlog/spdlog.h"
+#include "thirdparty/spdlog/include/spdlog/fmt/ostr.h"
+// clang-format on
 
 #include "graphalign/GraphAlignmentOperations.hh"
 #include "graphutils/SequenceOperations.hh"
 
 #include "alignment/AlignmentFilters.hh"
-#include "alignment/AlignmentTweakers.hh"
 #include "alignment/OperationsOnAlignments.hh"
 #include "region_analysis/RepeatAnalyzer.hh"
 #include "region_analysis/SmallVariantAnalyzer.hh"
@@ -69,8 +72,7 @@ LocusAnalyzer::LocusAnalyzer(
     , graphAligner_(
           &locusSpec_.regionGraph(), heuristicParams.alignerType(), heuristicParams_.kmerLenForAlignment(),
           heuristicParams_.paddingLength(), heuristicParams_.seedAffixTrimLength())
-    , statsCalculator_(locusSpec_.regionGraph())
-    , console_(spdlog::get("console") ? spdlog::get("console") : spdlog::stderr_color_mt("console"))
+    , statsCalculator_(locusSpec_.typeOfChromLocusLocatedOn(), locusSpec_.regionGraph())
 
 {
     for (const auto& variantSpec : locusSpec_.variantSpecs())
@@ -95,14 +97,13 @@ LocusAnalyzer::LocusAnalyzer(
             }
 
             variantAnalyzerPtrs_.emplace_back(new RepeatAnalyzer(
-                variantSpec.id(), locusSpec.expectedAlleleCount(), locusSpec.regionGraph(), repeatNodeId));
+                variantSpec.id(), locusSpec.regionGraph(), repeatNodeId, locusSpec.genotyperParameters()));
         }
         else if (variantSpec.classification().type == VariantType::kSmallVariant)
         {
             variantAnalyzerPtrs_.emplace_back(new SmallVariantAnalyzer(
-                variantSpec.id(), variantSpec.classification().subtype, locusSpec.expectedAlleleCount(),
-                locusSpec.regionGraph(), variantSpec.nodes(), variantSpec.optionalRefNode(),
-                locusSpec.genotyperParameters()));
+                variantSpec.id(), variantSpec.classification().subtype, locusSpec.regionGraph(), variantSpec.nodes(),
+                variantSpec.optionalRefNode(), locusSpec.genotyperParameters()));
         }
         else
         {
@@ -137,39 +138,27 @@ void LocusAnalyzer::processOntargetMates(Read read, optional<Read> mate)
 
     if (!checkIfLocallyPlacedReadPair(readAlignment, mateAlignment, kMinNonRepeatAlignmentScore))
     {
-        console_->debug("Not locally placed read pair\n" + read.fragmentId());
-        return;
-    }
+        if (mate && optionalUnitOfRareRepeat_)
+        {
+            processOfftargetMates(std::move(read), std::move(*mate));
+        }
 
-    if (readAlignment)
-    {
-        statsCalculator_.inspect(*readAlignment);
-    }
-    if (mateAlignment)
-    {
-        statsCalculator_.inspect(*mateAlignment);
+        return;
     }
 
     if (readAlignment && mateAlignment)
     {
-        alignmentWriter_.write(
-            locusSpec_.locusId(), read.fragmentId(), read.sequence(), read.isFirstMate(), read.isReversed(), mate->isReversed(), *readAlignment);
-        alignmentWriter_.write(
-            locusSpec_.locusId(), mate->fragmentId(), mate->sequence(), mate->isFirstMate(), mate->isReversed(), read.isReversed(), *mateAlignment);
-
-        for (auto& variantAnalyzerPtr : variantAnalyzerPtrs_)
-        {
-            variantAnalyzerPtr->processMates(read, *readAlignment, *mate, *mateAlignment);
-        }
+        statsCalculator_.inspect(*readAlignment, *mateAlignment);
+        runVariantAnalysis(read, *readAlignment, *mate, *mateAlignment);
     }
     else
     {
         const string readStatus = readAlignment ? "Able" : "Unable";
-        console_->debug("{} to align {} to {}: {}", readStatus, read.readId(), locusSpec_.locusId(), read.sequence());
+        spdlog::debug("{} to align {} to {}: {}", readStatus, read.readId(), locusSpec_.locusId(), read.sequence());
         if (mate)
         {
             const string mateStatus = mateAlignment ? "Able" : "Unable";
-            console_->debug(
+            spdlog::debug(
                 "{} to align {} to {}: {}", mateStatus, mate->readId(), locusSpec_.locusId(), mate->sequence());
         }
     }
@@ -187,12 +176,44 @@ void LocusAnalyzer::processOfftargetMates(Read read, Read mate)
     const string& repeatUnit = *optionalUnitOfRareRepeat_;
 
     const auto& weightedPurityCalculator = weightedPurityCalculators.at(repeatUnit);
-    const bool isFirstReadInrepeat = weightedPurityCalculator.score(read.sequence()) >= 0.90;
-    const bool isSecondReadInrepeat = weightedPurityCalculator.score(mate.sequence()) >= 0.90;
+    const double kPurityCutoff = 0.90;
+    const bool isFirstReadInrepeat = weightedPurityCalculator.score(read.sequence()) >= kPurityCutoff;
+    const bool isSecondReadInrepeat = weightedPurityCalculator.score(mate.sequence()) >= kPurityCutoff;
 
     if (isFirstReadInrepeat && isSecondReadInrepeat)
     {
-        processOntargetMates(std::move(read), std::move(mate));
+        int numAnalyzersFound = 0;
+        for (auto& variantAnalyzerPtr : variantAnalyzerPtrs_)
+        {
+            auto repeatAnalyzerPtr = dynamic_cast<RepeatAnalyzer*>(variantAnalyzerPtr.get());
+            if (repeatAnalyzerPtr != nullptr && repeatAnalyzerPtr->repeatUnit() == repeatUnit)
+            {
+                numAnalyzersFound++;
+                repeatAnalyzerPtr->addInrepeatReadPair();
+            }
+        }
+
+        if (numAnalyzersFound != 1)
+        {
+            const string errorMessage = "Encountered inconsistently-specified locus " + locusSpec_.locusId();
+            throw std::logic_error(errorMessage);
+        }
+    }
+}
+
+void LocusAnalyzer::runVariantAnalysis(
+    const Read& read, const GraphAlignment& readAlignment, const Read& mate, const GraphAlignment& mateAlignment)
+{
+    alignmentWriter_.write(
+        locusSpec_.locusId(), read.fragmentId(), read.sequence(), read.isFirstMate(), read.isReversed(),
+        mate.isReversed(), readAlignment);
+    alignmentWriter_.write(
+        locusSpec_.locusId(), mate.fragmentId(), mate.sequence(), mate.isFirstMate(), mate.isReversed(),
+        read.isReversed(), mateAlignment);
+
+    for (auto& variantAnalyzerPtr : variantAnalyzerPtrs_)
+    {
+        variantAnalyzerPtr->processMates(read, readAlignment, mate, mateAlignment);
     }
 }
 
@@ -219,25 +240,19 @@ boost::optional<GraphAlignment> LocusAnalyzer::alignRead(Read& read) const
     return computeCanonicalAlignment(alignments);
 }
 
-LocusFindings LocusAnalyzer::analyze()
+LocusFindings LocusAnalyzer::analyze(Sex sampleSex, boost::optional<double> genomeWideDepth)
 {
-    LocusFindings locusFindings;
-
-    locusFindings.optionalStats = statsCalculator_.estimate();
-    if (locusFindings.optionalStats &&
-        locusFindings.optionalStats->depth() >= locusSpec().genotyperParameters().minLocusCoverage)
+    LocusFindings locusFindings(statsCalculator_.estimate(sampleSex));
+    if (genomeWideDepth && locusSpec_.requiresGenomeWideDepth())
     {
-        for (auto& variantAnalyzerPtr : variantAnalyzerPtrs_)
-        {
-            const LocusStats& locusStats = *locusFindings.optionalStats;
-            std::unique_ptr<VariantFindings> variantFindingsPtr = variantAnalyzerPtr->analyze(locusStats);
-            const string& variantId = variantAnalyzerPtr->variantId();
-            locusFindings.findingsForEachVariant.emplace(variantId, std::move(variantFindingsPtr));
-        }
+        locusFindings.stats.setDepth(*genomeWideDepth);
     }
-    else
+
+    for (auto& variantAnalyzerPtr : variantAnalyzerPtrs_)
     {
-        console_->warn("Skipping locus {} due to low coverage", locusId());
+        std::unique_ptr<VariantFindings> variantFindingsPtr = variantAnalyzerPtr->analyze(locusFindings.stats);
+        const string& variantId = variantAnalyzerPtr->variantId();
+        locusFindings.findingsForEachVariant.emplace(variantId, std::move(variantFindingsPtr));
     }
 
     return locusFindings;
