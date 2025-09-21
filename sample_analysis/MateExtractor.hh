@@ -43,18 +43,18 @@ namespace htshelpers
     class MateExtractor
     {
     public:
-        MateExtractor(const std::string& htsFilePath);
+        MateExtractor(const std::string& htsFilePath, const std::string& htsReferencePath);
         ~MateExtractor();
 
-        boost::optional<Read>
-        extractMate(const Read& read, const LinearAlignmentStats& alignmentStats, LinearAlignmentStats& mateStats);
+        boost::optional<MappedRead> extractMate(const MappedRead& read);
 
     private:
         void openFile();
         void loadHeader();
         void loadIndex();
 
-        const std::string htsFilePath_;
+        std::string htsFilePath_;
+        std::string htsReferencePath_;
         ReferenceContigInfo contigInfo_;
 
         htsFile* htsFilePtr_ = nullptr;

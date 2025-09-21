@@ -37,7 +37,6 @@ enum class ReadType
     kSpanning,
     kFlanking,
     kRepeat,
-    kOther
 };
 
 enum class Sex
@@ -46,10 +45,18 @@ enum class Sex
     kFemale
 };
 
+enum class CopyNumberBySex
+{
+    kZeroInFemaleOneInMale,
+    kTwoInFemaleOneInMale,
+    kTwoInFemaleTwoInMale
+};
+
 Sex decodeSampleSex(const std::string& encoding);
 
 enum class AlleleCount
 {
+    kZero = 0,
     kOne = 1,
     kTwo = 2
 };

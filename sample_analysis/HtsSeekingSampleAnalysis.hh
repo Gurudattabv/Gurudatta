@@ -24,17 +24,18 @@
 #include <iostream>
 #include <string>
 
-#include "graphio/AlignmentWriter.hh"
-
 #include "common/Parameters.hh"
-#include "region_analysis/LocusFindings.hh"
-#include "region_spec/LocusSpecification.hh"
+#include "input/CatalogLoading.hh"
+#include "locus_spec/CnvLocusSpec.hh"
+#include "locus_spec/GraphLocusSpec.hh"
+#include "locus_spec/LocusSpec.hh"
+#include "output/BamletWriter.hh"
+#include "workflow/LocusFindings.hh"
 
 namespace ehunter
 {
 
 SampleFindings htsSeekingSampleAnalysis(
-    const InputPaths& inputPaths, const HeuristicParameters& heuristicParams, const RegionCatalog& regionCatalog,
-    graphtools::AlignmentWriter& alignmentWriter);
-
+    const InputPaths& inputPaths, Sex sampleSex, const LocusCatalog& regionCatalog,
+    const std::vector<RegionInfo>& normRegionInfo, BamletWriterPtr bamletWriter);
 }

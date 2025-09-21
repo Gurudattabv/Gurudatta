@@ -36,8 +36,9 @@
 #include "graphio/AlignmentWriter.hh"
 
 #include "common/ReferenceContigInfo.hh"
+#include "locus_spec/GraphLocusSpec.hh"
+#include "locus_spec/LocusSpec.hh"
 #include "reads/Read.hh"
-#include "region_spec/LocusSpecification.hh"
 
 namespace ehunter
 {
@@ -46,7 +47,7 @@ class BamletWriter : public graphtools::AlignmentWriter
 {
 public:
     BamletWriter(
-        const std::string& bamletPath, const ReferenceContigInfo& contigInfo, const RegionCatalog& regionCatalog);
+        const std::string& bamletPath, const ReferenceContigInfo& contigInfo, const LocusCatalog& regionCatalog);
     ~BamletWriter() override = default;
 
     void write(
@@ -66,4 +67,5 @@ private:
     std::unordered_map<std::string, graphtools::GraphReferenceMapping> graphReferenceMappings_;
 };
 
+using BamletWriterPtr = std::shared_ptr<BamletWriter>;
 }

@@ -36,6 +36,7 @@
 using graphtools::GraphAlignment;
 using graphtools::GraphReferenceMapping;
 using graphtools::ReferenceInterval;
+using std::dynamic_pointer_cast;
 using std::string;
 using std::to_string;
 using std::vector;
@@ -43,11 +44,12 @@ using std::vector;
 namespace ehunter
 {
 
-static GraphReferenceMapping generateMapping(const ReferenceContigInfo& contigInfo, const LocusSpecification& locusSpec)
+static GraphReferenceMapping
+generateMapping(const ReferenceContigInfo& contigInfo, const GraphLocusSpec& locusSpec)
 {
-    GraphReferenceMapping mapping(&locusSpec.regionGraph());
+    GraphReferenceMapping mapping(&locusSpec.graph());
 
-    for (const auto& nodeAndRegion : locusSpec.referenceProjectionOfNodes())
+    for (const auto& nodeAndRegion : locusSpec.nodeLocations())
     {
         auto nodeId = nodeAndRegion.first;
         const auto& region = nodeAndRegion.second;
@@ -64,7 +66,7 @@ static GraphReferenceMapping generateMapping(const ReferenceContigInfo& contigIn
 #define bam1_seq_seti(s, i, c) ((s)[(i) >> 1] = ((s)[(i) >> 1] & 0xf << (((i)&1) << 2)) | (c) << ((~(i)&1) << 2))
 
 BamletWriter::BamletWriter(
-    const string& bamletPath, const ReferenceContigInfo& contigInfo, const RegionCatalog& regionCatalog)
+    const string& bamletPath, const ReferenceContigInfo& contigInfo, const LocusCatalog& regionCatalog)
     : filePtr_(hts_open(bamletPath.c_str(), "wb"), hts_close)
     , bamHeader_(bam_hdr_init(), bam_hdr_destroy)
     , contigInfo_(contigInfo)
@@ -73,7 +75,11 @@ BamletWriter::BamletWriter(
     {
         const auto& locusId = locusIdAndSpec.first;
         const auto& locusSpec = locusIdAndSpec.second;
-        graphReferenceMappings_.emplace(std::make_pair(locusId, generateMapping(contigInfo, locusSpec)));
+        shared_ptr<GraphLocusSpec> graphLocusSpec = dynamic_pointer_cast<GraphLocusSpec>(locusSpec);
+        if (graphLocusSpec)
+        {
+            graphReferenceMappings_.emplace(std::make_pair(locusId, generateMapping(contigInfo, *graphLocusSpec)));
+        }
     }
 
     writeHeader();
@@ -86,13 +92,14 @@ void BamletWriter::writeHeader()
     bamHeader_->text = strdup(initHeader.c_str());
     bamHeader_->n_targets = contigInfo_.numContigs();
 
-    // All this memory gets freed by the header (bam_hdr_destroy)
-    bamHeader_->target_name = new char*[contigInfo_.numContigs()];
-    bamHeader_->target_len = new uint32_t[contigInfo_.numContigs()];
+    // All this memory gets freed by the header (bam_hdr_destroy) using free
+    bamHeader_->target_len = (uint32_t*)calloc(contigInfo_.numContigs(), sizeof(uint32_t));
+    bamHeader_->target_name = (char**)calloc(contigInfo_.numContigs(), sizeof(char*));
+
     for (int index = 0; index != contigInfo_.numContigs(); ++index)
     {
         const string& contigName = contigInfo_.getContigName(index);
-        bamHeader_->target_name[index] = new char[contigName.length() + 1];
+        bamHeader_->target_name[index] = (char*)malloc(contigName.length() + 1);
         memcpy(bamHeader_->target_name[index], contigName.c_str(), contigName.length() + 1);
         bamHeader_->target_len[index] = contigInfo_.getContigSize(index);
     }
@@ -104,8 +111,8 @@ void BamletWriter::writeHeader()
 }
 
 void BamletWriter::write(
-    const string& locusId, const string& fragmentName, const string& query, bool isFirstMate,
-    bool isReversed, bool isMateReversed, const GraphAlignment& alignment)
+    const string& locusId, const string& fragmentName, const string& query, bool isFirstMate, bool isReversed,
+    bool isMateReversed, const GraphAlignment& alignment)
 {
     const GraphReferenceMapping& referenceMapping = graphReferenceMappings_.at(locusId);
     auto optionalReferenceInterval = referenceMapping.map(alignment.path());
@@ -175,7 +182,7 @@ void BamletWriter::write(
     htsAlignmentPtr->core.flag = BAM_FUNMAP;
 
     htsAlignmentPtr->core.flag += BAM_FPAIRED + BAM_FMUNMAP;
-    
+
     if (isReversed)
         htsAlignmentPtr->core.flag += BAM_FREVERSE;
     if (isMateReversed)
@@ -226,5 +233,4 @@ void BamletWriter::write(
 
     bam_destroy1(htsAlignmentPtr);
 }
-
 }
